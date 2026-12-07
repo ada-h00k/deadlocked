@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    audio::Audio,
+    audio::{Audio, HitmarkerAudio},
     config::{BASE_PATH, hud::QuakeSoundsConfig},
 };
 
@@ -213,7 +213,7 @@ impl QuakeSounds {
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
-        audio: &Audio,
+        audio: &HitmarkerAudio,
         config: &QuakeSoundsConfig,
         in_game: bool,
         map_name: &str,
@@ -447,7 +447,7 @@ fn scan_sounds(dir: &Path) -> HashMap<QuakeSound, Vec<u8>> {
             };
             match fs::read(path) {
                 Ok(bytes) => {
-                    if let Err(error) = Audio::validate(bytes.clone()) {
+                    if let Err(error) = Audio::validate(bytes.clone().into()) {
                         utils::warn!("quake sound {:?} is not decodable: {error}", path);
                     } else {
                         sounds.insert(sound, bytes);
