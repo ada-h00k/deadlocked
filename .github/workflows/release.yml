@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    branches: [ "**" ]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: deadlocked
+            features: ""
+          - name: deadlocked-reduced-models
+            features: "--features reduced-models"
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: install alsa for rodio
+      run: sudo apt-get update && sudo apt-get install --yes libasound2-dev pkg-config
+    - name: cache cargo build
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ matrix.name }}
+    - name: Build release binary
+      run: cargo build --release --bin deadlocked ${{ matrix.features }}
+    - name: Stage binary
+      run: |
+        mkdir -p dist
+        cp target/release/deadlocked "dist/${{ matrix.name }}"
+    - name: Upload build artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.name }}
+        path: dist/${{ matrix.name }}
+        if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-22.04
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: dist
+        merge-multiple: true
+    - name: Create release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        version="$(cargo metadata --no-deps --format-version 1 \
+          | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "deadlocked"))')"
+        short_sha="${GITHUB_SHA::8}"
+        tag="v${version}-${short_sha}"
+        subject="$(git log -1 --pretty=format:'%s')"
+        notes="$(cat <<EOF
+        Commit ${short_sha} on ${GITHUB_REF_NAME}
+
+        ${subject}
+
+        Assets: \`deadlocked\` (default), \`deadlocked-reduced-models\` (\`reduced-models\` feature)
+        EOF
+        )"
+
+        if gh release view "$tag" > /dev/null 2>&1; then
+          gh release upload "$tag" dist/* --clobber
+        else
+          gh release create "$tag" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "deadlocked ${version} (${short_sha})" \
+            --notes "$notes"
+        fi
